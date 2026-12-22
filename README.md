@@ -1,0 +1,138 @@
+# PaperLens
+
+Ứng dụng web chạy cục bộ giúp đọc tài liệu PDF nghiên cứu và dịch nhanh từng đoạn văn sang tiếng Việt theo ngữ cảnh bằng cách trỏ hoặc nhấp chuột trực tiếp trên trang PDF.
+
+---
+
+## Tính năng chính
+
+### Thư viện tài liệu
+- Mở một hoặc nhiều tệp PDF bằng nút **Mở PDF** hoặc kéo thả trực tiếp vào khung trống.
+- Dùng ngay **Thử với bài mẫu** (dữ liệu và bản dịch minh họa sẵn, không cần API key).
+- Tìm kiếm theo tên, lọc theo tiến độ dịch (*Tất cả / Đang dịch / Hoàn thành*), đánh dấu sao tài liệu quan trọng và chuyển đổi giữa dạng **lưới** / **danh sách**.
+- Giao diện tự động ẩn badge `"0"`, dòng thống kê, bộ lọc và nút đổi hiển thị khi chưa có tài liệu để giữ màn hình gọn gàng.
+
+### Trình đọc & dịch tài liệu
+- **Dịch theo đoạn (mặc định):** di chuột giữ (`250 ms` / `450 ms` / `800 ms`) hoặc nhấp vào đoạn văn trên PDF để dịch ngay. Hệ thống gửi kèm ngữ cảnh gần kề (tối đa 1.000 ký tự mỗi đoạn trước/sau) để tăng độ chính xác.
+- **Dịch toàn bộ bài:** dịch tuần tự từng đoạn theo thứ tự trích xuất PDF, có thể tạm dừng/tiếp tục; yêu cầu trỏ chuột luôn được ưu tiên trên luồng riêng.
+- **Linh hoạt khi đọc:**
+  - Kéo thả thanh chia để thay đổi chiều rộng giữa trang PDF và khung dịch.
+  - Ẩn/hiện danh sách trang thumbnail (nút `Trang` hoặc phím `B`).
+  - Nhảy nhanh đến số trang bất kỳ, zoom `50% – 200%` và nút đặt lại `100%`.
+  - Bật/tắt chế độ **Trỏ tự dịch** và viền **Khung đoạn** trên PDF.
+  - Chỉnh cỡ chữ bản dịch (`A−` / `A+`), ẩn/hiện nguyên văn.
+- **Lưu & xuất dữ liệu:**
+  - Lưu đoạn văn quan trọng và viết ghi chú cá nhân trong phiên (tab **Đã lưu**).
+  - Sao chép bản dịch hoặc sao chép song ngữ.
+  - Tìm kiếm/lọc từ khóa ngay trong danh sách bản dịch đã có.
+  - Xuất kết quả ra `.md` (bản dịch), `Song ngữ (.md)`, `.txt` hoặc xuất riêng ghi chú `.md`.
+
+### Phím tắt nhanh (trong trình đọc)
+| Phím | Chức năng |
+| --- | --- |
+| `←` / `→` | Chuyển trang trước / sau |
+| `J` / `K` | Chuyển đoạn tiếp theo / trước đó |
+| `B` | Ẩn / hiện thanh danh sách trang |
+
+---
+
+## Yêu cầu cài đặt
+
+- **Python 3.10+** (Windows: bật tùy chọn *Add Python to PATH* khi cài).
+- **Node.js** *(tùy chọn)* — chỉ cần nếu bạn muốn chạy bài kiểm thử lập lịch frontend (`tests/test_scheduler.js`).
+
+---
+
+## Cách chạy
+
+### Cách 1: Chạy nhanh trên Windows
+1. Mở thư mục `PaperLens`.
+2. Nhấp đúp hoặc chạy `run.bat` (lần đầu sẽ tạo `.venv` và cài thư viện từ `requirements.txt`).
+3. Mở trình duyệt tại `http://127.0.0.1:8000`.
+
+### Cách 2: Chạy bằng PowerShell
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+.\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
+```
+
+---
+
+## Cấu hình API
+
+PaperLens kết nối với mọi endpoint chat tương thích chuẩn OpenAI (`/chat/completions`). Sao chép `.env.example` thành `.env` cạnh `app.py` và điền thông tin:
+
+```dotenv
+TRANSLATION_BASE_URL=https://YOUR-PROVIDER-BASE-URL/v1
+TRANSLATION_API_KEY=YOUR_KEY
+TRANSLATION_MODEL=YOUR_MODEL_ID
+```
+
+- Nếu dùng dịch vụ AI chạy cục bộ (như Ollama/vLLM/LM Studio tương thích OpenAI API), `TRANSLATION_API_KEY` có thể để trống.
+- Sau khi sửa `.env`, dừng server (`Ctrl+C`) và khởi động lại để áp dụng cấu hình.
+- **Không chia sẻ hoặc commit tệp `.env` lên Git.**
+- Chế độ **Thử với bài mẫu** hoạt động ngay mà không cần cấu hình `.env`.
+
+---
+
+## Giới hạn hiện tại
+
+- **Dung lượng tệp:** tối đa **25 MB** mỗi tệp PDF.
+- **Số trang:** tối đa **100 trang** mỗi tệp PDF.
+- **Bộ nhớ phiên:** giữ tối đa **4 paper gần nhất** trong RAM. Khi thêm tài liệu mới vượt giới hạn, paper ít dùng nhất và bản dịch của nó sẽ bị gỡ khỏi phiên (tệp gốc trên máy không bị thay đổi). Tắt server sẽ xóa toàn bộ dữ liệu phiên.
+- Chỉ hỗ trợ PDF có lớp văn bản (chưa hỗ trợ PDF scan/OCR hoặc PDF khóa mật khẩu).
+- Vùng chọn hoạt động theo khối văn bản do PyMuPDF trích xuất từ PDF; bố cục bảng biểu, công thức toán học phức tạp hoặc PDF xoay trang có thể chưa tách khối hoàn hảo.
+- Chưa tạo tệp PDF đầu ra giữ nguyên bố cục; kết quả dịch được xuất dưới dạng `.md` hoặc `.txt`.
+
+---
+
+## Cấu trúc thư mục
+
+```text
+PaperLens/
+├── app.py                   # Backend FastAPI, PyMuPDF trích xuất & render trang, proxy dịch AI
+├── requirements.txt         # Danh sách thư viện Python
+├── run.bat                  # Script khởi động nhanh trên Windows
+├── .env.example             # Mẫu cấu hình biến môi trường (không chứa bí mật)
+├── README.md                # Tài liệu hướng dẫn sử dụng
+├── static/
+│   ├── index.html           # Khung giao diện HTML ngữ nghĩa (Thư viện & Trình đọc)
+│   ├── css/
+│   │   ├── tokens.css       # Biến màu sắc, typography, spacing, bo góc (--accent, --tint, ...)
+│   │   ├── base.css         # Reset, nút bấm, form control, toast và class dùng chung
+│   │   ├── library.css      # Giao diện thư viện, khung empty kéo thả, thẻ/danh sách, footer
+│   │   └── reader.css       # Giao diện trình đọc, thanh chia kéo giãn, bảng dịch và responsive
+│   └── js/
+│       ├── dom.js           # Helper thao tác DOM, SVG icon và tải tệp xuất
+│       ├── api.js           # Wrapper gọi REST API của backend
+│       └── app.js           # Quản lý state, render UI, lập lịch ưu tiên dịch và sự kiện
+└── tests/
+    ├── test_app.py          # Kiểm thử API backend bằng FastAPI TestClient
+    └── test_scheduler.js    # Kiểm thử lập lịch ưu tiên, cache và tiến độ dịch phía frontend
+```
+
+---
+
+## Quyền riêng tư dữ liệu
+
+- **Tệp PDF gốc và ảnh trang chỉ được xử lý, lưu tạm trên máy chạy server.**
+- Khi bạn yêu cầu dịch một PDF thật, **chỉ đoạn văn bạn chọn** (cùng tối đa 1.000 ký tự từ hai đoạn liền kề để làm ngữ cảnh) mới được gửi tới endpoint API đã cấu hình trong `.env`.
+- Không sử dụng dịch vụ API bên ngoài cho tài liệu mật/nhạy cảm khi chưa được phép.
+- Phiên bản hiện tại chỉ bind ở `127.0.0.1` (localhost), chưa có cơ chế đăng nhập, xác thực hay giới hạn tốc độ truy cập — không triển khai công khai ra Internet.
+- Bản dịch do mô hình AI tạo ra có thể sai sót thuật ngữ, số liệu hoặc công thức; hãy luôn đối chiếu lại với bản gốc.
+
+---
+
+## Kiểm thử
+
+Chạy kiểm thử backend:
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Chạy kiểm thử lập lịch frontend (cần Node.js, không gọi API ngoài):
+```powershell
+node tests/test_scheduler.js
+```

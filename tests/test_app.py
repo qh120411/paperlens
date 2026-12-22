@@ -1,0 +1,84 @@
+import unittest
+from unittest.mock import patch
+import fitz
+import httpx
+from fastapi.testclient import TestClient
+import app
+
+class PaperLensTests(unittest.TestCase):
+    def setUp(self):
+        app.DOCUMENTS.clear()
+        self.client = TestClient(app.app)
+    def make_pdf(self):
+        with fitz.open() as doc:
+            p = doc.new_page()
+            p.insert_text((50,50),"Knowledge distillation transfers information.")
+            p.insert_text((50,120),"The student learns from the teacher.")
+            return doc.tobytes()
+    def test_demo_and_cache(self):
+        data = self.client.post("/api/demo").json()
+        self.assertEqual(len(data["pages"]), 2)
+        self.assertEqual(data["block_count"], 18)
+        for page in data["pages"]:
+            for b in page["blocks"]:
+                res = self.client.post(f"/api/documents/{data['id']}/translate",json={"block_id":b["id"]})
+                self.assertEqual(res.status_code,200,(b,res.text))
+                self.assertTrue(res.json()["translation"])
+        again=self.client.post(f"/api/documents/{data['id']}/translate",json={"block_id":data["pages"][0]["blocks"][0]["id"]})
+        self.assertTrue(again.json()["cached"])
+    def test_upload_render_and_unconfigured(self):
+        res=self.client.post("/api/documents",files={"file":("paper.pdf",self.make_pdf(),"application/pdf")})
+        self.assertEqual(res.status_code,200,res.text)
+        doc=res.json()
+        self.assertEqual(doc["block_count"],2)
+        png=self.client.get(f"/api/documents/{doc['id']}/pages/1.png")
+        self.assertEqual(png.status_code,200)
+        self.assertTrue(png.content.startswith(b"\x89PNG"))
+        with patch.object(app,"config",return_value={"base":"","key":"","model":""}):
+            r=self.client.post(f"/api/documents/{doc['id']}/translate",json={"block_id":"1-1"})
+            self.assertEqual(r.status_code,503)
+    def test_translation_with_mock_api(self):
+        doc=self.client.post("/api/documents",files={"file":("paper.pdf",self.make_pdf(),"application/pdf")}).json()
+        requests=[]
+        class FakeClient:
+            def __init__(self,**kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self,*args): pass
+            async def post(self,url,**kwargs):
+                requests.append((url,kwargs))
+                return httpx.Response(200,request=httpx.Request("POST",url),json={"choices":[{"message":{"content":"Chưng cất tri thức truyền thông tin."}}]})
+        with patch.object(app,"config",return_value={"base":"https://example.invalid/v1","key":"test","model":"test-model"}), patch.object(app.httpx,"AsyncClient",FakeClient):
+            r=self.client.post(f"/api/documents/{doc['id']}/translate",json={"block_id":"1-1"})
+            self.assertEqual(r.status_code,200,r.text)
+            self.assertEqual(r.json()["translation"],"Chưng cất tri thức truyền thông tin.")
+            self.assertEqual(requests[0][0],"https://example.invalid/v1/chat/completions")
+            self.assertIn("TARGET:\nKnowledge distillation",requests[0][1]["json"]["messages"][1]["content"])
+    def test_invalid(self):
+        self.assertEqual(self.client.post("/api/documents",files={"file":("bad.pdf",b"hello","application/pdf")}).status_code,422)
+
+    def test_library_restores_each_documents_translations(self):
+        self.assertEqual(self.client.get("/api/documents").json(), {"documents": [], "limit": 4})
+        first = self.client.post("/api/demo").json()
+        second = self.client.post("/api/documents", files={"file": ("another.pdf", self.make_pdf(), "application/pdf")}).json()
+        result = self.client.post(f"/api/documents/{first['id']}/translate", json={"block_id": "1-1"}).json()
+        library = self.client.get("/api/documents").json()["documents"]
+        self.assertEqual({item["id"] for item in library}, {first["id"], second["id"]})
+        self.assertEqual(next(item for item in library if item["id"] == first["id"])["translated_count"], 1)
+        restored = self.client.get(f"/api/documents/{first['id']}").json()
+        self.assertEqual(restored["translations"], {"1-1": result["translation"]})
+        self.assertEqual(self.client.get(f"/api/documents/{second['id']}").json()["translations"], {})
+        self.assertNotIn("raw", restored)
+
+    def test_library_evicts_least_recently_used_document(self):
+        docs = [self.client.post("/api/demo").json() for _ in range(4)]
+        self.client.get(f"/api/documents/{docs[0]['id']}")
+        newest = self.client.post("/api/demo").json()
+        ids = [item["id"] for item in self.client.get("/api/documents").json()["documents"]]
+        self.assertEqual(len(ids), 4)
+        self.assertEqual(ids[0], newest["id"])
+        self.assertIn(docs[0]["id"], ids)
+        self.assertNotIn(docs[1]["id"], ids)
+        self.assertEqual(self.client.get(f"/api/documents/{docs[1]['id']}").status_code, 404)
+
+if __name__=="__main__":
+    unittest.main()

@@ -1,0 +1,148 @@
+// Run: node tests/test_scheduler.js — exercises the frontend scheduler without external APIs.
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const fs = require("node:fs");
+const path = require("node:path");
+
+class Element {
+  constructor() {
+    this.children = [];
+    this.style = {};
+    this.classList = {
+      toggle() {},
+      add() {},
+      contains() {
+        return false;
+      },
+    };
+    this.lastChild = { nodeValue: "" };
+    this.firstChild = { nodeValue: "" };
+    this.dataset = {};
+    this.value = "";
+  }
+  replaceChildren(...nodes) {
+    this.children = nodes;
+  }
+  append(...nodes) {
+    this.children.push(...nodes);
+  }
+  addEventListener() {}
+  setAttribute() {}
+}
+
+const nodes = new Map();
+const document = {
+  getElementById(id) {
+    if (!nodes.has(id)) nodes.set(id, new Element());
+    return nodes.get(id);
+  },
+  createElement() {
+    return new Element();
+  },
+  createElementNS() {
+    return new Element();
+  },
+  querySelectorAll() {
+    return [];
+  },
+  addEventListener() {},
+};
+
+const requests = [];
+const fetch = (url, options = {}) => {
+  if (url === "/api/status") {
+    return Promise.resolve({ ok: true, json: async () => ({ configured: true }) });
+  }
+  if (url === "/api/documents") {
+    return Promise.resolve({ ok: true, json: async () => ({ documents: [], limit: 4 }) });
+  }
+  const id = JSON.parse(options.body).block_id;
+  return new Promise((resolve) =>
+    requests.push({
+      id,
+      finish() {
+        resolve({ ok: true, json: async () => ({ translation: "vi: " + id }) });
+      },
+    })
+  );
+};
+
+const ctx = vm.createContext({
+  document,
+  fetch,
+  AbortController,
+  FormData: class FormData { append() {} },
+  setTimeout,
+  clearTimeout,
+  console,
+  Map,
+  Set,
+  Promise,
+});
+
+for (const file of ["dom.js", "api.js", "app.js"]) {
+  vm.runInContext(
+    fs.readFileSync(path.join(__dirname, "../static/js", file), "utf8"),
+    ctx,
+    { filename: file }
+  );
+}
+
+const step = () => new Promise((r) => setImmediate(r));
+
+(async () => {
+  await step();
+  vm.runInContext(
+    `doc={id:"test",demo:false,filename:"x.pdf",pages:[]};library=[{id:"test",filename:"x.pdf",page_count:1,block_count:4,translated_count:0}];blocks=[{id:"1-1",page:1,text:"one"},{id:"1-2",page:1,text:"two"},{id:"1-3",page:1,text:"three"},{id:"1-4",page:1,text:"four"}];mode="full";startFull()`,
+    ctx
+  );
+  assert.deepEqual(
+    requests.map((r) => r.id),
+    ["1-1"]
+  );
+  vm.runInContext('selectBlock("1-4")', ctx);
+  assert.deepEqual(
+    requests.map((r) => r.id),
+    ["1-1", "1-4"],
+    "hover must start while first background job is pending"
+  );
+  requests[1].finish();
+  await step();
+  await step();
+  assert.equal(vm.runInContext('cache.get("1-4")', ctx), "vi: 1-4");
+  requests[0].finish();
+  await step();
+  await step();
+  assert.deepEqual(
+    requests.map((r) => r.id),
+    ["1-1", "1-4", "1-2"]
+  );
+  vm.runInContext('selectBlock("1-4")', ctx);
+  assert.equal(requests.length, 3, "cached hover cannot request again");
+  vm.runInContext('setMode("focus")', ctx);
+  requests[2].finish();
+  await step();
+  await step();
+  assert.equal(requests.length, 3, "focus mode pauses background jobs");
+  vm.runInContext('selectBlock("1-3")', ctx);
+  assert.deepEqual(
+    requests.map((r) => r.id),
+    ["1-1", "1-4", "1-2", "1-3"]
+  );
+  requests[3].finish();
+  await step();
+  await step();
+  assert.equal(vm.runInContext("cache.size", ctx), 4);
+  assert.equal(nodes.get("progress-pct").textContent, "100%");
+  assert.equal(
+    nodes.get("stat-translated").textContent,
+    4,
+    "library statistics follow completed translations"
+  );
+  console.log(
+    "PASS: priority hover, cache deduplication, pause, full progress, and live library statistics."
+  );
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

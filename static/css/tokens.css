@@ -1,0 +1,45 @@
+/* PaperLens design tokens — light, single-accent palette */
+:root {
+  /* Core brand accent */
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --tint: #EFF6FF;
+  --border-accent: #BFDBFE;
+  --border-dashed: #93C5FD;
+
+  /* Neutrals */
+  --bg: #F9FAFB;
+  --desk: #F3F4F6;
+  --surface: #FFFFFF;
+  --hover: #F3F4F6;
+  --border: #E5E7EB;
+  --border-strong: #D1D5DB;
+
+  /* Text hierarchy */
+  --ink: #111827;
+  --ink-secondary: #374151;
+  --ink-muted: #4B5563;
+
+  /* Status colors */
+  --status-progress: #F59E0B;
+  --status-done: #16A34A;
+  --status-error: #DC2626;
+
+  /* Overlay tint */
+  --overlay-hover: rgba(37, 99, 235, 0.12);
+  --overlay-outline: rgba(37, 99, 235, 0.18);
+  --shadow-paper: 0 2px 10px rgba(17, 24, 39, 0.08);
+  --shadow-seg: 0 1px 2px rgba(17, 24, 39, 0.06);
+
+  /* Layout metrics */
+  --trans-size: 15px;
+  --sidebar-w: 176px;
+  --panel-w: 420px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  /* Typography */
+  --font: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
