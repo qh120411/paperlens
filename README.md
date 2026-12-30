@@ -121,12 +121,14 @@ Khởi động lại PaperLens sau khi chỉnh `.env`. Thử nhấp một đoạ
 
 ## Đọc luồng code
 
-Bắt đầu từ hai nơi. [app.py](app.py) tạo server FastAPI và khai báo các đường dẫn `/api/...`. Trong trình duyệt, [index.html](static/index.html) nạp các tệp JavaScript theo thứ tự ở cuối trang. Hàm `startApp()` trong [app.js](static/js/app.js) gắn sự kiện, kiểm tra cấu hình AI và tải thư viện. Các tệp JavaScript dùng chung trạng thái khai báo ở đầu `app.js`.
+**Phía server.** Bắt đầu từ [app.py](app.py) ở thư mục gốc. Tệp này khai báo các đường dẫn `/api/...` và gọi các mô-đun trong [backend/](backend/). [backend/config.py](backend/config.py) xác định thư mục gốc và đọc `.env`. Khi nâng cấp, bạn giữ `.env`, `glossary.json` và `paperlens.sqlite3` cạnh `app.py`.
+
+**Phía trình duyệt.** [index.html](static/index.html) nạp các tệp JavaScript theo thứ tự ở cuối trang. Hàm `startApp()` trong [app.js](static/js/app.js) gắn sự kiện, kiểm tra cấu hình AI và tải thư viện. Các tệp JavaScript dùng chung trạng thái khai báo ở đầu `app.js`.
 
 ### Khi mở một PDF
 
 1. **Chọn tệp.** Trong [library.js](static/js/library.js), `uploadFiles()` kiểm tra danh sách tệp rồi gọi `openDocument()`. Hàm `PaperLensAPI.uploadPdf()` trong [api.js](static/js/api.js) gửi tệp đến `POST /api/documents`.
-2. **Đọc PDF.** Trong [app.py](app.py), `upload()` kiểm tra tệp và chuyển dữ liệu cho `put_document()`. Hàm này gọi [extract_pages()](pdf_reader.py) để lấy văn bản, vị trí từng đoạn và ID, rồi gọi [load_translations()](db.py) để lấy bản dịch đã lưu.
+2. **Đọc PDF.** Trong [app.py](app.py), `upload()` kiểm tra tệp và chuyển dữ liệu cho `put_document()`. Hàm này gọi [extract_pages()](backend/pdf_reader.py) để lấy văn bản, vị trí từng đoạn và ID, rồi gọi [load_translations()](backend/db.py) để lấy bản dịch đã lưu.
 3. **Vẽ trang.** [activateDocument()](static/js/app.js) đưa bản dịch đã có vào `cache`. Trong [reader.js](static/js/reader.js), `renderPage()` tải ảnh trang từ server và đặt các nút trong suốt theo tọa độ `rect` của từng đoạn.
 
 ### Khi nhấp vào đoạn thứ 4 của trang 5
@@ -142,14 +144,14 @@ flowchart TD
     D --> E["app.py · translate() → translate_block()"]
     E --> F{"Server có bản dịch hoặc đây là bài mẫu?"}
     F -->|Có| G["Trả bản dịch về trình duyệt"]
-    F -->|Chưa| I["translator.py · ghép ngữ cảnh, thuật ngữ và gọi model"]
-    I -->|Thành công| J["db.py · lưu bản dịch vào SQLite"]
+    F -->|Chưa| I["backend/translator.py · ghép ngữ cảnh, thuật ngữ và gọi model"]
+    I -->|Thành công| J["backend/db.py · lưu bản dịch vào SQLite"]
     J --> G
     G --> K["runTranslation() cập nhật cache và tiến độ"]
     K --> H
 ```
 
-Với một đoạn mới, [api.js](static/js/api.js) gửi `{"block_id":"5-4"}` đến `POST /api/documents/{doc_id}/translate`. Server tra nguyên văn từ tài liệu đang mở. Để xem chính xác nội dung gửi đến model, đọc `build_translation_message()` rồi `chat()` trong [translator.py](translator.py).
+Với một đoạn mới, [api.js](static/js/api.js) gửi `{"block_id":"5-4"}` đến `POST /api/documents/{doc_id}/translate`. Server tra nguyên văn từ tài liệu đang mở. Để xem chính xác nội dung gửi đến model, đọc `build_translation_message()` rồi `chat()` trong [backend/translator.py](backend/translator.py).
 
 | Tên trong code | Dùng để làm gì? |
 | --- | --- |
@@ -166,12 +168,17 @@ Với một đoạn mới, [api.js](static/js/api.js) gửi `{"block_id":"5-4"}`
 ```text
 PaperLens/
 ├── app.py                   # Điểm vào FastAPI, quản lý phiên và điều phối yêu cầu
-├── pdf_reader.py            # Đọc các đoạn văn và dựng ảnh trang PDF
-├── translator.py            # Làm sạch văn bản, tạo prompt, gọi API của model
-├── demo.py                  # Tạo PDF mẫu và tra bản dịch minh họa
-├── db.py                    # Kết nối SQLite và lưu thuật ngữ, bản dịch
-├── glossary.py              # Chọn mẫu, khớp thuật ngữ và tạo hướng dẫn dịch
+├── backend/
+│   ├── __init__.py          # Khai báo gói Python backend
+│   ├── config.py            # Xác định thư mục gốc, đọc .env và kiểm tra cấu hình AI
+│   ├── pdf_reader.py        # Đọc các đoạn văn và dựng ảnh trang PDF
+│   ├── translator.py        # Làm sạch văn bản, tạo prompt, gọi API của model
+│   ├── demo.py              # Tạo PDF mẫu và tra bản dịch minh họa
+│   ├── db.py                # Kết nối SQLite và lưu thuật ngữ, bản dịch
+│   └── glossary.py          # Chọn mẫu, khớp thuật ngữ và tạo hướng dẫn dịch
 ├── glossary.json            # Bảng thuật ngữ chung, tùy chọn
+├── paperlens.sqlite3        # Dữ liệu cục bộ, tự tạo khi lưu, Git bỏ qua
+├── .env                     # Cấu hình cục bộ, Git bỏ qua
 ├── requirements.txt         # Danh sách thư viện Python
 ├── run.bat                  # Script khởi động nhanh trên Windows
 ├── .env.example             # Mẫu cấu hình biến môi trường (không chứa bí mật)
@@ -215,7 +222,7 @@ PaperLens/
 
 ## Xóa dữ liệu đã lưu
 
-PaperLens dùng lại bảng `glossaries` và tự thêm bảng `translations` trong `paperlens.sqlite3` cạnh `db.py`. Để xóa **toàn bộ bản dịch và bảng thuật ngữ riêng của mọi PDF**, dừng tất cả phiên PaperLens, đóng các tab đang đọc rồi xóa `paperlens.sqlite3`. Ứng dụng tạo lại tệp khi lưu dữ liệu mới. Bạn có thể sửa riêng các thuật ngữ chung trong `glossary.json`.
+PaperLens dùng lại bảng `glossaries` và tự thêm bảng `translations` trong `paperlens.sqlite3` cạnh `app.py`. Để xóa **toàn bộ bản dịch và bảng thuật ngữ riêng của mọi PDF**, dừng tất cả phiên PaperLens, đóng các tab đang đọc rồi xóa `paperlens.sqlite3`. Ứng dụng tạo lại tệp khi lưu dữ liệu mới. Bạn có thể sửa riêng các thuật ngữ chung trong `glossary.json`.
 
 ## Kiểm thử
 

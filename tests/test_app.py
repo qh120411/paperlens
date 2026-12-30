@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -11,7 +12,16 @@ import fitz
 import httpx
 from fastapi.testclient import TestClient
 import app
-import db
+from backend import db
+
+
+class ProjectLayoutTests(unittest.TestCase):
+    def test_local_data_paths_stay_beside_app(self):
+        root = Path(app.__file__).resolve().parent
+        self.assertEqual(app.ROOT, root)
+        self.assertEqual(db.DATABASE, root / "paperlens.sqlite3")
+        self.assertEqual(app.glossary.GLOBAL_FILE, root / "glossary.json")
+
 
 class PaperLensTests(unittest.TestCase):
     def setUp(self):
@@ -61,7 +71,7 @@ class PaperLensTests(unittest.TestCase):
             async def post(self,url,**kwargs):
                 requests.append((url,kwargs))
                 return httpx.Response(200,request=httpx.Request("POST",url),json={"choices":[{"message":{"content":"Chưng cất tri thức truyền thông tin."}}]})
-        with patch.object(app,"config",return_value={"base":"https://example.invalid/v1","key":"test","model":"test-model"}), patch.object(app.httpx,"AsyncClient",FakeClient):
+        with patch.object(app,"config",return_value={"base":"https://example.invalid/v1","key":"test","model":"test-model"}), patch.object(httpx,"AsyncClient",FakeClient):
             r=self.client.post(f"/api/documents/{doc['id']}/translate",json={"block_id":"1-1"})
             self.assertEqual(r.status_code,200,r.text)
             self.assertEqual(r.json()["translation"],"Chưng cất tri thức truyền thông tin.")
@@ -233,12 +243,12 @@ class PaperLensTests(unittest.TestCase):
         self.assertLessEqual(len(sample), 1200)
 
     def test_translation_configuration(self):
-        with patch.dict(app.os.environ, {"TRANSLATION_MODEL": "gemini-test", "TRANSLATION_API_KEY": "fake"}, clear=True):
+        with patch.dict(os.environ, {"TRANSLATION_MODEL": "gemini-test", "TRANSLATION_API_KEY": "fake"}, clear=True):
             self.assertEqual(app.config()["base"], "https://generativelanguage.googleapis.com/v1beta/openai")
             self.assertTrue(app.configured(app.config()))
-            app.os.environ["TRANSLATION_BASE_URL"] = " "
+            os.environ["TRANSLATION_BASE_URL"] = " "
             self.assertEqual(app.config()["base"], "https://generativelanguage.googleapis.com/v1beta/openai")
-            app.os.environ["TRANSLATION_BASE_URL"] = "http://localhost:20128/v1/"
+            os.environ["TRANSLATION_BASE_URL"] = "http://localhost:20128/v1/"
             self.assertEqual(app.config()["base"], "http://localhost:20128/v1")
         config = {"base": "http://127.0.0.1:20128/v1", "key": "", "model": "combo"}
         self.assertTrue(app.configured(config))

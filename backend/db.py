@@ -4,9 +4,10 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing, contextmanager
-from pathlib import Path
 
-DATABASE = Path(__file__).resolve().parent / "paperlens.sqlite3"
+from .config import ROOT
+
+DATABASE = ROOT / "paperlens.sqlite3"
 
 
 @contextmanager

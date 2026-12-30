@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 
-from db import load_glossary, save_glossary as save
+from .config import ROOT
+from .db import load_glossary, save_glossary as save
 
-ROOT = Path(__file__).resolve().parent
 GLOBAL_FILE = ROOT / "glossary.json"
 MAX_SAMPLE = 1200
 MAX_HINTS = 6

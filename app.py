@@ -3,28 +3,23 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import os
 import uuid
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 from weakref import WeakValueDictionary
 
-import httpx
-from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-import db
-import glossary
-from demo import demo_translations, make_demo_pdf
-from pdf_reader import extract_pages, render_page_png
-from translator import SYSTEM, build_translation_message, chat, clean_prompt_text
+from backend import db, glossary
+from backend.config import ROOT, config, configured
+from backend.demo import demo_translations, make_demo_pdf
+from backend.pdf_reader import extract_pages, render_page_png
+from backend.translator import SYSTEM, build_translation_message, chat, clean_prompt_text
 
-ROOT = Path(__file__).resolve().parent
-load_dotenv(ROOT / ".env")
 MAX_BYTES = 25 * 1024 * 1024
 MAX_DOCUMENTS = 4
 DOCUMENTS: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -34,29 +29,7 @@ app = FastAPI(title="PaperLens", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
-# Cấu hình dùng chung và trang khởi động
-
-def config() -> dict[str, str]:
-    base = os.getenv("TRANSLATION_BASE_URL", "").strip()
-    return {
-        "base": base.rstrip("/") if base else "https://generativelanguage.googleapis.com/v1beta/openai",
-        "key": os.getenv("TRANSLATION_API_KEY", "").strip(),
-        "model": os.getenv("TRANSLATION_MODEL", "").strip(),
-    }
-
-
-def configured(settings: dict[str, str]) -> bool:
-    try:
-        url = httpx.URL(settings["base"])
-    except httpx.InvalidURL:
-        return False
-    if url.scheme not in ("http", "https") or not url.host or url.query or url.fragment:
-        return False
-    if url.path.rstrip("/").endswith("/chat/completions"):
-        return False
-    requires_key = url.host == "generativelanguage.googleapis.com"
-    return bool(settings["model"] and (settings["key"] or not requires_key))
-
+# Trang khởi động và trạng thái cấu hình AI
 
 @app.get("/")
 def home():

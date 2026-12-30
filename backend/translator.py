@@ -5,7 +5,7 @@ import re
 import httpx
 from fastapi import HTTPException
 
-import glossary
+from . import glossary
 
 SYSTEM = (
     "You are an academic English-to-Vietnamese translator. "
