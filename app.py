@@ -1,6 +1,7 @@
 """PaperLens: local PDF reader and Vietnamese translation API."""
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from collections import OrderedDict
@@ -51,9 +52,9 @@ DEMO_PAGES = [
 
 def config() -> dict[str, str]:
     return {
-        "base": os.getenv("TRANSLATION_BASE_URL", "").rstrip("/"),
-        "key": os.getenv("TRANSLATION_API_KEY", ""),
-        "model": os.getenv("TRANSLATION_MODEL", ""),
+        "base": os.getenv("TRANSLATION_BASE_URL", "").strip().rstrip("/"),
+        "key": os.getenv("TRANSLATION_API_KEY", "").strip(),
+        "model": os.getenv("TRANSLATION_MODEL", "").strip(),
     }
 
 
@@ -111,7 +112,7 @@ def put_document(raw: bytes, name: str, demo: bool = False) -> dict[str, Any]:
                         break
     DOCUMENTS[doc_id] = {
         "meta": document, "raw": raw, "blocks": all_blocks,
-        "demo_translations": lookup, "translations": {},
+        "demo_translations": lookup, "translations": {}, "locks": {},
     }
     while len(DOCUMENTS) > MAX_DOCUMENTS:
         DOCUMENTS.popitem(last=False)
@@ -149,10 +150,22 @@ def home():
     return FileResponse(ROOT / "static" / "index.html")
 
 
+def configured(c: dict[str, str]) -> bool:
+    try:
+        url = httpx.URL(c["base"])
+    except httpx.InvalidURL:
+        return False
+    if url.scheme not in ("http", "https") or not url.host or url.query or url.fragment:
+        return False
+    if url.path.rstrip("/").endswith("/chat/completions"):
+        return False
+    return bool(c["model"] and (c["key"] or url.host != "generativelanguage.googleapis.com"))
+
+
 @app.get("/api/status")
 def status():
     c = config()
-    return {"configured": bool(c["base"] and c["model"]), "model": c["model"] or None}
+    return {"configured": configured(c), "model": c["model"] or None}
 
 
 @app.post("/api/demo")
@@ -212,6 +225,13 @@ async def translate(doc_id: str, request: TranslationRequest):
     block = item["blocks"].get(request.block_id)
     if block is None:
         raise HTTPException(404, "Không tìm thấy đoạn văn.")
+    # Multiple tabs can request the same block before its first response arrives.
+    lock = item["locks"].setdefault(block["id"], asyncio.Lock())
+    async with lock:
+        return await translate_block(item, block)
+
+
+async def translate_block(item: dict, block: dict):
     previous = item["translations"].get(block["id"])
     if previous is not None:
         return {"block_id": block["id"], "translation": previous, "cached": True}
@@ -223,7 +243,7 @@ async def translate(doc_id: str, request: TranslationRequest):
             raise HTTPException(422, "Đoạn này không có bản dịch minh họa.")
     else:
         c = config()
-        if not c["base"] or not c["model"]:
+        if not configured(c):
             raise HTTPException(503, "Chưa cấu hình dịch AI. Điền file .env rồi khởi động lại.")
         page_blocks = item["meta"]["pages"][block["page"] - 1]["blocks"]
         i = next(i for i, b in enumerate(page_blocks) if b["id"] == block["id"])
@@ -234,6 +254,7 @@ async def translate(doc_id: str, request: TranslationRequest):
         headers = {"Authorization": f"Bearer {c['key']}"} if c["key"] else {}
         payload = {
             "model": c["model"],
+            "stream": False,
             "messages": [
                 {"role": "system", "content": SYSTEM},
                 {"role": "user", "content": f"CONTEXT BEFORE:\n{before}\n\nTARGET:\n{block['text']}\n\nCONTEXT AFTER:\n{after}"},
@@ -244,13 +265,18 @@ async def translate(doc_id: str, request: TranslationRequest):
             async with httpx.AsyncClient(timeout=90.0, follow_redirects=False) as client:
                 response = await client.post(c["base"] + "/chat/completions", json=payload, headers=headers)
                 response.raise_for_status()
-                result = response.json()["choices"][0]["message"]["content"]
+                choice = response.json()["choices"][0]
+                if choice.get("finish_reason") not in (None, "stop"):
+                    raise HTTPException(502, "API chưa dịch xong đoạn này. Kiểm tra giới hạn đầu ra của model.")
+                result = choice["message"]["content"]
                 if not isinstance(result, str) or not result.strip():
                     raise ValueError("missing translation")
                 result = result.strip()
         except httpx.HTTPStatusError as exc:
             raise HTTPException(502, f"Nhà cung cấp dịch trả lỗi HTTP {exc.response.status_code}. Kiểm tra model, key và quota.") from exc
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+        except httpx.ConnectError as exc:
+            raise HTTPException(502, "Không kết nối được API. Kiểm tra địa chỉ, cổng và kết nối tới máy chạy dịch vụ.") from exc
+        except (httpx.HTTPError, httpx.InvalidURL, KeyError, IndexError, TypeError, ValueError) as exc:
             raise HTTPException(502, "Không nhận được bản dịch. Kiểm tra cấu hình và kết nối API.") from exc
     item["translations"][block["id"]] = result
     return {"block_id": block["id"], "translation": result, "cached": False}

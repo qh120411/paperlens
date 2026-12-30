@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from unittest.mock import patch
 import fitz
@@ -53,6 +54,41 @@ class PaperLensTests(unittest.TestCase):
             self.assertEqual(r.json()["translation"],"Chưng cất tri thức truyền thông tin.")
             self.assertEqual(requests[0][0],"https://example.invalid/v1/chat/completions")
             self.assertIn("TARGET:\nKnowledge distillation",requests[0][1]["json"]["messages"][1]["content"])
+    def test_translation_configuration(self):
+        config = {"base": "http://127.0.0.1:20128/v1", "key": "", "model": "combo"}
+        self.assertTrue(app.configured(config))
+        self.assertFalse(app.configured(dict(config, base="https://generativelanguage.googleapis.com/v1beta/openai")))
+        self.assertFalse(app.configured(dict(config, base=config["base"] + "/chat/completions")))
+
+    def test_router_concurrency_and_incomplete_output(self):
+        doc = app.put_document(self.make_pdf(), "paper.pdf")
+        config = {"base": "http://127.0.0.1:20128/v1", "key": "fake", "model": "combo"}
+        calls = []
+
+        async def post(client, url, **kwargs):
+            self.assertEqual(url, config["base"] + "/chat/completions")
+            self.assertEqual(kwargs["headers"]["Authorization"], "Bearer fake")
+            self.assertEqual(kwargs["json"]["model"], "combo")
+            self.assertIs(kwargs["json"]["stream"], False)
+            calls.append(url)
+            await asyncio.sleep(0)
+            choice = {"finish_reason": "stop" if len(calls) == 1 else "length",
+                      "message": {"content": "Bản dịch"}}
+            return httpx.Response(200, request=httpx.Request("POST", url), json={"choices": [choice]})
+
+        async def run():
+            req = app.TranslationRequest(block_id="1-1")
+            results = await asyncio.gather(app.translate(doc["id"], req), app.translate(doc["id"], req))
+            self.assertEqual(len(calls), 1)
+            self.assertEqual([r["cached"] for r in results], [False, True])
+            with self.assertRaises(app.HTTPException) as error:
+                await app.translate(doc["id"], app.TranslationRequest(block_id="1-2"))
+            self.assertEqual(error.exception.status_code, 502)
+            self.assertNotIn("1-2", app.DOCUMENTS[doc["id"]]["translations"])
+
+        with patch.object(app, "config", return_value=config), patch.object(httpx.AsyncClient, "post", post):
+            asyncio.run(run())
+
     def test_invalid(self):
         self.assertEqual(self.client.post("/api/documents",files={"file":("bad.pdf",b"hello","application/pdf")}).status_code,422)
 

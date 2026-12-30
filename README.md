@@ -77,6 +77,18 @@ TRANSLATION_MODEL=YOUR_MODEL_ID
 
 ---
 
+## Dùng 9Router trên Linux
+
+Nếu máy chạy PaperLens truy cập được 9Router qua localhost, đặt `TRANSLATION_BASE_URL=http://127.0.0.1:20128/v1`. PaperLens tự thêm `/chat/completions`. Điền `TRANSLATION_MODEL` theo đúng ID model hoặc tên combo trong 9Router và dùng key của 9Router cho `TRANSLATION_API_KEY` nếu router yêu cầu xác thực.
+
+Nếu Linux là máy khác, mở PowerShell trên máy chạy PaperLens và thay `user@linux-host` bằng tài khoản và máy chủ SSH của bạn. Giữ cửa sổ này mở trong lúc dịch.
+
+```powershell
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:20128:127.0.0.1:20128 user@linux-host
+```
+
+Khởi động lại PaperLens sau khi chỉnh `.env`. Thử nhấp một đoạn trong PDF thật để kiểm tra kết nối. Bài mẫu dùng bản dịch có sẵn. Chế độ trỏ tự dịch bật mặc định và mỗi đoạn chưa có bản dịch có thể phát sinh một lượt gọi. 9Router có thể chuyển văn bản đến nhà cung cấp theo cấu hình định tuyến của bạn.
+
 ## Giới hạn hiện tại
 
 - **Dung lượng tệp:** tối đa **25 MB** mỗi tệp PDF.

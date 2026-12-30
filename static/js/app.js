@@ -127,7 +127,7 @@ function activateDocument(data) {
 function syncNote() {
   $("api-state").classList.toggle("ready", apiConfigured);
   $("api-state").lastChild.nodeValue = apiConfigured
-    ? "AI sẵn sàng"
+    ? "Đã cấu hình AI"
     : "Chưa cấu hình AI";
   $("translator-note").textContent = doc?.demo
     ? "Bản dịch minh họa có sẵn"
@@ -203,7 +203,7 @@ function renderLibrary() {
   visible("upload-zone", hasDocs);
 
   $("session-limit").textContent =
-    "PDF lưu trên máy, chỉ đoạn chọn được gửi API · giữ " +
+    "PDF lưu trên máy, API nhận đoạn dịch và ngữ cảnh lân cận · giữ " +
     libraryLimit +
     " paper gần nhất · xóa khi tắt server";
   $("papers-title").firstChild.nodeValue = favoritesOnly
