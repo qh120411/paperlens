@@ -62,15 +62,15 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 ## Cấu hình API
 
-PaperLens kết nối với mọi endpoint chat tương thích chuẩn OpenAI (`/chat/completions`). Sao chép `.env.example` thành `.env` cạnh `app.py` và điền thông tin:
+Để dùng Gemini trực tiếp, mở `.env` cạnh `app.py` (tạo từ `.env.example` nếu chưa có) và điền hai dòng sau với key và ID model của Google AI Studio.
 
 ```dotenv
-TRANSLATION_BASE_URL=https://YOUR-PROVIDER-BASE-URL/v1
 TRANSLATION_API_KEY=YOUR_KEY
 TRANSLATION_MODEL=YOUR_MODEL_ID
 ```
 
-- Nếu dùng dịch vụ AI chạy cục bộ (như Ollama/vLLM/LM Studio tương thích OpenAI API), `TRANSLATION_API_KEY` có thể để trống.
+- Khi `TRANSLATION_BASE_URL` trống hoặc thiếu, PaperLens gửi yêu cầu trực tiếp đến Google. Khi chuyển từ 9Router sang Gemini, hãy xóa dòng URL cũ và thay cả key lẫn ID model.
+- Với dịch vụ tương thích OpenAI khác, đặt `TRANSLATION_BASE_URL` theo dịch vụ. PaperLens tự thêm `/chat/completions`. Dịch vụ cục bộ có thể cho phép để trống key.
 - Sau khi sửa `.env`, dừng server (`Ctrl+C`) và khởi động lại để áp dụng cấu hình.
 - **Không chia sẻ hoặc commit tệp `.env` lên Git.**
 - Chế độ **Thử với bài mẫu** hoạt động ngay mà không cần cấu hình `.env`.
@@ -130,7 +130,8 @@ PaperLens/
 ## Quyền riêng tư dữ liệu
 
 - **Tệp PDF gốc và ảnh trang chỉ được xử lý, lưu tạm trên máy chạy server.**
-- Khi bạn yêu cầu dịch một PDF thật, **chỉ đoạn văn bạn chọn** (cùng tối đa 1.000 ký tự từ hai đoạn liền kề để làm ngữ cảnh) mới được gửi tới endpoint API đã cấu hình trong `.env`.
+- Với mỗi yêu cầu dịch PDF thật, PaperLens gửi đoạn cần dịch cùng tối đa 1.000 ký tự cuối của đoạn trước và 1.000 ký tự đầu của đoạn sau đến API đã cấu hình.
+- Trước khi gửi, PaperLens nối các dòng trong cùng đoạn và ghép từ bị ngắt bằng dấu gạch nối cuối dòng (ví dụ `archi-\ntecture` thành `architecture`). Dòng trống giữa các đoạn được giữ lại. Thao tác này chỉ áp dụng cho nội dung gửi đến API. Phần **Nguyên văn** và bài mẫu dùng văn bản gốc trích xuất từ PDF.
 - Không sử dụng dịch vụ API bên ngoài cho tài liệu mật/nhạy cảm khi chưa được phép.
 - Phiên bản hiện tại chỉ bind ở `127.0.0.1` (localhost), chưa có cơ chế đăng nhập, xác thực hay giới hạn tốc độ truy cập — không triển khai công khai ra Internet.
 - Bản dịch do mô hình AI tạo ra có thể sai sót thuật ngữ, số liệu hoặc công thức; hãy luôn đối chiếu lại với bản gốc.

@@ -54,7 +54,50 @@ class PaperLensTests(unittest.TestCase):
             self.assertEqual(r.json()["translation"],"Chưng cất tri thức truyền thông tin.")
             self.assertEqual(requests[0][0],"https://example.invalid/v1/chat/completions")
             self.assertIn("TARGET:\nKnowledge distillation",requests[0][1]["json"]["messages"][1]["content"])
+
+    def test_clean_prompt_text_preserves_paragraphs_and_inline_hyphens(self):
+        source = "A multi-view archi-  \r\n  tecture\r\nworks.\r\n \r\nSec\u00ad\nond paragraph."
+        self.assertEqual(app.clean_prompt_text(source), "A multi-view architecture works.\n\nSecond paragraph.")
+        self.assertEqual(app.clean_prompt_text("10-\n20\n-\nitem"), "10- 20 - item")
+        self.assertEqual(app.clean_prompt_text(""), "")
+
+    def test_prompt_cleans_all_three_blocks_and_keeps_original_text(self):
+        sources = [
+            "The pre-\nvious line\nends here.",
+            "This archi-\ntecture works\nwell.",
+            "The fol-\nlowing line\nstarts here.",
+        ]
+        with fitz.open() as pdf:
+            page = pdf.new_page()
+            for index, source in enumerate(sources):
+                page.insert_text((50, 50 + 100 * index), source)
+            upload = self.client.post("/api/documents", files={"file": ("wraps.pdf", pdf.tobytes())})
+        self.assertEqual(upload.status_code, 200, upload.text)
+        doc = upload.json()
+        self.assertEqual([block["text"] for block in doc["pages"][0]["blocks"]], sources)
+        path = f"/api/documents/{doc['id']}"
+        config = {"base": "https://example.invalid/v1", "key": "test", "model": "test-model"}
+        reply = httpx.Response(200, request=httpx.Request("POST", config["base"]),
+                               json={"choices": [{"message": {"content": "Bản dịch"}}]})
+        with patch.object(app, "config", return_value=config), patch.object(httpx.AsyncClient, "post", return_value=reply) as post:
+            response = self.client.post(path + "/translate", json={"block_id": "1-2"})
+        self.assertEqual(response.status_code, 200, response.text)
+        prompt = post.call_args.kwargs["json"]["messages"][1]["content"]
+        self.assertEqual(prompt, (
+            "CONTEXT BEFORE:\nThe previous line ends here.\n\n"
+            "TARGET:\nThis architecture works well.\n\n"
+            "CONTEXT AFTER:\nThe following line starts here."
+        ))
+        self.assertEqual(self.client.get(path).json()["pages"], doc["pages"])
+
     def test_translation_configuration(self):
+        with patch.dict(app.os.environ, {"TRANSLATION_MODEL": "gemini-test", "TRANSLATION_API_KEY": "fake"}, clear=True):
+            self.assertEqual(app.config()["base"], "https://generativelanguage.googleapis.com/v1beta/openai")
+            self.assertTrue(app.configured(app.config()))
+            app.os.environ["TRANSLATION_BASE_URL"] = " "
+            self.assertEqual(app.config()["base"], "https://generativelanguage.googleapis.com/v1beta/openai")
+            app.os.environ["TRANSLATION_BASE_URL"] = "http://localhost:20128/v1/"
+            self.assertEqual(app.config()["base"], "http://localhost:20128/v1")
         config = {"base": "http://127.0.0.1:20128/v1", "key": "", "model": "combo"}
         self.assertTrue(app.configured(config))
         self.assertFalse(app.configured(dict(config, base="https://generativelanguage.googleapis.com/v1beta/openai")))
