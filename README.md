@@ -2,6 +2,8 @@
 
 Ứng dụng web chạy cục bộ giúp đọc tài liệu PDF nghiên cứu và dịch nhanh từng đoạn văn sang tiếng Việt theo ngữ cảnh bằng cách trỏ hoặc nhấp chuột trực tiếp trên trang PDF.
 
+[Chạy ứng dụng](#cách-chạy) · [Đọc luồng code](#đọc-luồng-code) · [Tìm tệp theo chức năng](#cấu-trúc-thư-mục) · [Kiểm thử](#kiểm-thử)
+
 ---
 
 ## Tính năng chính
@@ -22,6 +24,7 @@
   - Bật/tắt chế độ **Trỏ tự dịch** và viền **Khung đoạn** trên PDF.
   - Chỉnh cỡ chữ bản dịch (`A−` / `A+`), ẩn/hiện nguyên văn.
 - **Lưu & xuất dữ liệu:**
+  - PaperLens tự lưu từng đoạn dịch thành công trên máy. Sau F5, mở lại PDF trong thư viện. Sau khi khởi động lại server, chọn lại cùng tệp PDF để khôi phục bản dịch và tiến độ. Các đoạn đã có bản dịch mở được ngay cả khi API chưa cấu hình.
   - Lưu đoạn văn quan trọng và viết ghi chú cá nhân trong phiên (tab **Đã lưu**).
   - Sao chép bản dịch hoặc sao chép song ngữ.
   - Tìm kiếm/lọc từ khóa ngay trong danh sách bản dịch đã có.
@@ -38,7 +41,7 @@ attention = cơ chế chú ý
 Transformer = Transformer
 ```
 
-PaperLens ưu tiên cách dịch bạn nhập, sau đó đến bảng do AI tạo cho PDF và cuối cùng là bảng chung trong `glossary.json`. File chung là một đối tượng JSON với khóa tiếng Anh và giá trị là cách dịch. Nếu thiếu file, ứng dụng vẫn chạy. Thay đổi áp dụng cho những lượt dịch mới. Bản dịch đã lưu trong phiên vẫn được dùng lại.
+PaperLens ưu tiên cách dịch bạn nhập, sau đó đến bảng do AI tạo cho PDF và cuối cùng là bảng chung trong `glossary.json`. File chung là một đối tượng JSON với khóa tiếng Anh và giá trị là cách dịch. Nếu thiếu file, ứng dụng vẫn chạy. Thay đổi áp dụng cho những lượt dịch mới. Các đoạn đã dịch vẫn dùng bản lưu khi đổi model hoặc thuật ngữ.
 
 Khi dịch, chỉ các thuật ngữ khớp cả từ trong đoạn cần dịch mới được đưa vào yêu cầu, bất kể chữ hoa hay thường. Mỗi lần gửi tối đa 6 cặp với tổng dữ liệu JSON tối đa 240 ký tự. Nếu không có từ khớp, ứng dụng bỏ qua phần hướng dẫn thuật ngữ. Các giới hạn này tính theo ký tự, số token còn phụ thuộc vào model và ngôn ngữ.
 
@@ -108,20 +111,66 @@ Khởi động lại PaperLens sau khi chỉnh `.env`. Thử nhấp một đoạ
 
 - **Dung lượng tệp:** tối đa **25 MB** mỗi tệp PDF.
 - **Số trang:** tối đa **100 trang** mỗi tệp PDF.
-- **Bộ nhớ phiên:** giữ tối đa **4 paper gần nhất** trong RAM. Khi vượt giới hạn, tài liệu ít dùng gần đây nhất cùng bản dịch sẽ bị gỡ khỏi phiên. Khi tắt server, PDF và bản dịch trong RAM sẽ mất.
-- **Bảng thuật ngữ riêng:** lưu trong `paperlens.sqlite3` theo SHA-256 của nội dung PDF. Giới hạn 4 tài liệu trong RAM không áp dụng cho bảng này. Dữ liệu tích lũy theo số PDF và chưa có thời hạn tự xóa. Để xóa tất cả bảng riêng, dừng server và xóa tệp SQLite. Tệp `glossary.json` chứa bảng chung.
+- **Bộ nhớ phiên:** giữ tối đa **4 PDF** trong RAM. Khi vượt giới hạn, tài liệu ít dùng gần đây nhất sẽ bị gỡ khỏi phiên. Tắt server sẽ giải phóng các PDF trong RAM.
+- **Dữ liệu trên đĩa:** bảng thuật ngữ riêng và bản dịch lưu trong `paperlens.sqlite3`. Mỗi bản dịch được nhận diện bằng SHA-256 của tệp PDF và ID đoạn. Đổi tên tệp vẫn khôi phục được bản dịch. Chỉnh sửa hoặc xuất lại PDF có thể tạo mã SHA-256 khác. Dữ liệu tích lũy theo số tài liệu và đoạn đã dịch, chưa có giới hạn dung lượng hay thời hạn tự xóa.
 - Chỉ hỗ trợ PDF có lớp văn bản (chưa hỗ trợ PDF scan/OCR hoặc PDF khóa mật khẩu).
 - Vùng chọn hoạt động theo khối văn bản do PyMuPDF trích xuất từ PDF; bố cục bảng biểu, công thức toán học phức tạp hoặc PDF xoay trang có thể chưa tách khối hoàn hảo.
 - Chưa tạo tệp PDF đầu ra giữ nguyên bố cục; kết quả dịch được xuất dưới dạng `.md` hoặc `.txt`.
 
 ---
 
+## Đọc luồng code
+
+Bắt đầu từ hai nơi. [app.py](app.py) tạo server FastAPI và khai báo các đường dẫn `/api/...`. Trong trình duyệt, [index.html](static/index.html) nạp các tệp JavaScript theo thứ tự ở cuối trang. Hàm `startApp()` trong [app.js](static/js/app.js) gắn sự kiện, kiểm tra cấu hình AI và tải thư viện. Các tệp JavaScript dùng chung trạng thái khai báo ở đầu `app.js`.
+
+### Khi mở một PDF
+
+1. **Chọn tệp.** Trong [library.js](static/js/library.js), `uploadFiles()` kiểm tra danh sách tệp rồi gọi `openDocument()`. Hàm `PaperLensAPI.uploadPdf()` trong [api.js](static/js/api.js) gửi tệp đến `POST /api/documents`.
+2. **Đọc PDF.** Trong [app.py](app.py), `upload()` kiểm tra tệp và chuyển dữ liệu cho `put_document()`. Hàm này gọi [extract_pages()](pdf_reader.py) để lấy văn bản, vị trí từng đoạn và ID, rồi gọi [load_translations()](db.py) để lấy bản dịch đã lưu.
+3. **Vẽ trang.** [activateDocument()](static/js/app.js) đưa bản dịch đã có vào `cache`. Trong [reader.js](static/js/reader.js), `renderPage()` tải ảnh trang từ server và đặt các nút trong suốt theo tọa độ `rect` của từng đoạn.
+
+### Khi nhấp vào đoạn thứ 4 của trang 5
+
+Đoạn này có `block_id` là `5-4`. Bắt đầu ở [selectBlock()](static/js/translation.js) nếu muốn tìm hiểu lúc nào ứng dụng gọi model.
+
+```mermaid
+flowchart TD
+    A["reader.js · nhấp hoặc trỏ vào đoạn 5-4"] --> B["translation.js · selectBlock()"]
+    B --> C{"Đã có trong cache trình duyệt?"}
+    C -->|Có| H["panels.js · renderFocus() hiển thị bản dịch"]
+    C -->|Chưa| D["pump() → runTranslation() → api.js"]
+    D --> E["app.py · translate() → translate_block()"]
+    E --> F{"Server có bản dịch hoặc đây là bài mẫu?"}
+    F -->|Có| G["Trả bản dịch về trình duyệt"]
+    F -->|Chưa| I["translator.py · ghép ngữ cảnh, thuật ngữ và gọi model"]
+    I -->|Thành công| J["db.py · lưu bản dịch vào SQLite"]
+    J --> G
+    G --> K["runTranslation() cập nhật cache và tiến độ"]
+    K --> H
+```
+
+Với một đoạn mới, [api.js](static/js/api.js) gửi `{"block_id":"5-4"}` đến `POST /api/documents/{doc_id}/translate`. Server tra nguyên văn từ tài liệu đang mở. Để xem chính xác nội dung gửi đến model, đọc `build_translation_message()` rồi `chat()` trong [translator.py](translator.py).
+
+| Tên trong code | Dùng để làm gì? |
+| --- | --- |
+| `doc_id` | Tìm tài liệu trong RAM của server. Mỗi lần tải lên có một ID mới. |
+| `pdf_hash` | Nhận diện cùng nội dung PDF bằng SHA-256, kể cả khi đổi tên tệp. |
+| `block_id` | Xác định đoạn trong PDF. SQLite dùng cặp `pdf_hash` và `block_id` để tìm bản dịch. |
+| `pending`, `urgent`, `background` | Theo dõi các đoạn đang dịch, đoạn vừa chọn cần ưu tiên và đoạn đang dịch nền. |
+| `epoch` | Đổi mỗi lần mở tài liệu để phản hồi đến muộn từ PDF cũ không ghi vào PDF mới. |
+
+Để theo dõi luồng dịch bằng trình gỡ lỗi, đặt điểm dừng ở `selectBlock()`, `translate_block()` và `renderFocus()`. Bạn có thể chạy riêng test `test_translations_survive_reopening_without_an_api` trong [tests/test_app.py](tests/test_app.py) để xem lúc nào PaperLens đọc lại bản dịch từ SQLite.
+
 ## Cấu trúc thư mục
 
 ```text
 PaperLens/
-├── app.py                   # Backend FastAPI, PyMuPDF trích xuất & render trang, proxy dịch AI
-├── glossary.py              # Chọn mẫu, khớp thuật ngữ và lưu bảng riêng trong SQLite
+├── app.py                   # Điểm vào FastAPI, quản lý phiên và điều phối yêu cầu
+├── pdf_reader.py            # Đọc các đoạn văn và dựng ảnh trang PDF
+├── translator.py            # Làm sạch văn bản, tạo prompt, gọi API của model
+├── demo.py                  # Tạo PDF mẫu và tra bản dịch minh họa
+├── db.py                    # Kết nối SQLite và lưu thuật ngữ, bản dịch
+├── glossary.py              # Chọn mẫu, khớp thuật ngữ và tạo hướng dẫn dịch
 ├── glossary.json            # Bảng thuật ngữ chung, tùy chọn
 ├── requirements.txt         # Danh sách thư viện Python
 ├── run.bat                  # Script khởi động nhanh trên Windows
@@ -136,8 +185,13 @@ PaperLens/
 │   │   └── reader.css       # Giao diện trình đọc, thanh chia kéo giãn, bảng dịch và responsive
 │   └── js/
 │       ├── dom.js           # Helper thao tác DOM, SVG icon và tải tệp xuất
-│       ├── api.js           # Wrapper gọi REST API của backend
-│       └── app.js           # Quản lý state, render UI, lập lịch ưu tiên dịch và sự kiện
+│       ├── api.js           # Gửi yêu cầu từ trình duyệt đến FastAPI
+│       ├── app.js           # Khởi động, trạng thái chung và chuyển tài liệu
+│       ├── library.js       # Tải PDF, tìm kiếm và hiển thị thư viện
+│       ├── reader.js        # Vẽ trang, chọn vị trí, đổi trang và thu phóng
+│       ├── translation.js   # Ưu tiên đoạn đang chọn, dịch nền và cập nhật cache
+│       ├── panels.js        # Hiển thị bản dịch, ghi chú và xuất tệp
+│       └── glossary.js      # Xem, tạo và sửa thuật ngữ của PDF
 └── tests/
     ├── test_app.py          # Kiểm thử API backend bằng FastAPI TestClient
     └── test_scheduler.js    # Kiểm thử lập lịch ưu tiên, cache và tiến độ dịch phía frontend
@@ -148,6 +202,7 @@ PaperLens/
 ## Quyền riêng tư dữ liệu
 
 - **Tệp PDF gốc và ảnh trang chỉ được xử lý, lưu tạm trên máy chạy server.**
+- SQLite lưu nội dung bản dịch dưới dạng văn bản trên máy chạy server. Người có quyền đọc tệp SQLite có thể xem các bản dịch. Bài mẫu chỉ dùng bộ nhớ phiên. Mở lại đoạn đã dịch sẽ đọc bản lưu cục bộ và bỏ qua yêu cầu dịch tới API.
 - **Tạo từ PDF** dùng một yêu cầu API riêng với tối đa 1.200 ký tự trích từ PDF. Chỉ mở hoặc tải tệp lên sẽ không kích hoạt yêu cầu tạo bảng. Nếu tạo thất bại, bấm thử lại sẽ phát sinh yêu cầu mới.
 - Bảng AI và phần nhập riêng được lưu cục bộ dưới dạng văn bản trong SQLite. Git bỏ qua tệp này. Khi dịch, các cặp thuật ngữ khớp có thể được gửi tới nhà cung cấp cùng đoạn văn. Bảng chung `glossary.json` được quản lý bằng Git và có thể được chia sẻ cùng mã nguồn.
 - Với mỗi yêu cầu dịch PDF thật, PaperLens gửi đoạn cần dịch cùng tối đa 1.000 ký tự cuối của đoạn trước và 1.000 ký tự đầu của đoạn sau đến API đã cấu hình.
@@ -158,9 +213,14 @@ PaperLens/
 
 ---
 
+## Xóa dữ liệu đã lưu
+
+PaperLens dùng lại bảng `glossaries` và tự thêm bảng `translations` trong `paperlens.sqlite3` cạnh `db.py`. Để xóa **toàn bộ bản dịch và bảng thuật ngữ riêng của mọi PDF**, dừng tất cả phiên PaperLens, đóng các tab đang đọc rồi xóa `paperlens.sqlite3`. Ứng dụng tạo lại tệp khi lưu dữ liệu mới. Bạn có thể sửa riêng các thuật ngữ chung trong `glossary.json`.
+
 ## Kiểm thử
 
-Kiểm thử backend dùng API giả lập và thư mục tạm riêng cho dữ liệu thuật ngữ.
+Kiểm thử backend dùng API giả lập và SQLite trong thư mục tạm, bao gồm kiểm tra đọc và cập nhật bảng thuật ngữ từ phiên bản cũ.
+
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```

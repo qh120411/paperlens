@@ -1,15 +1,14 @@
-"""Local glossary storage and bounded prompt construction."""
+"""Chọn mẫu từ PDF và lọc các thuật ngữ phù hợp với đoạn cần dịch."""
 from __future__ import annotations
 
 import json
 import re
-import sqlite3
-from contextlib import closing
 from pathlib import Path
+
+from db import load_glossary, save_glossary as save
 
 ROOT = Path(__file__).resolve().parent
 GLOBAL_FILE = ROOT / "glossary.json"
-DATABASE = ROOT / "paperlens.sqlite3"
 MAX_SAMPLE = 1200
 MAX_HINTS = 6
 MAX_HINT_CHARS = 240
@@ -38,42 +37,11 @@ def global_terms() -> dict[str, str]:
 
 
 def load(pdf_hash: str) -> dict:
-    generated, overrides = None, {}
-    if DATABASE.exists():
-        with closing(sqlite3.connect(DATABASE)) as db:
-            ensure_table(db)
-            row = db.execute(
-                "SELECT generated, overrides FROM glossaries WHERE pdf_hash = ?", (pdf_hash,)
-            ).fetchone()
-        if row:
-            generated = json.loads(row[0]) if row[0] else None
-            overrides = json.loads(row[1])
-    return {"global": global_terms(), "generated": generated, "overrides": overrides}
-
-
-def ensure_table(db: sqlite3.Connection) -> None:
-    db.execute("""CREATE TABLE IF NOT EXISTS glossaries (
-        pdf_hash TEXT PRIMARY KEY,
-        generated TEXT,
-        overrides TEXT NOT NULL DEFAULT '{}'
-    )""")
-
-
-def save(pdf_hash: str, *, generated: dict | None = None, overrides: dict | None = None) -> None:
-    # Each write changes only its own column, including edits made while AI is working.
-    with closing(sqlite3.connect(DATABASE)) as db, db:
-        ensure_table(db)
-        db.execute("INSERT OR IGNORE INTO glossaries (pdf_hash) VALUES (?)", (pdf_hash,))
-        if generated is not None:
-            db.execute("UPDATE glossaries SET generated = ? WHERE pdf_hash = ?",
-                       (json.dumps(generated, ensure_ascii=False), pdf_hash))
-        if overrides is not None:
-            db.execute("UPDATE glossaries SET overrides = ? WHERE pdf_hash = ?",
-                       (json.dumps(overrides, ensure_ascii=False), pdf_hash))
+    return {"global": global_terms(), **load_glossary(pdf_hash)}
 
 
 def sample(blocks: list[str]) -> str:
-    """Give the title and abstract priority and include short body excerpts."""
+    """Ưu tiên tiêu đề và tóm tắt, sau đó lấy mẫu ở giữa tài liệu."""
     if not blocks:
         return ""
     abstract = next((i for i, text in enumerate(blocks[:30])
@@ -93,7 +61,7 @@ def matches(term: str, text: str) -> bool:
 
 
 def parse_generated(reply: str, excerpt: str) -> dict[str, str]:
-    # Some compatible models wrap JSON in Markdown fences.
+    # Một số model trả JSON trong khối mã Markdown.
     body = re.sub(r"^```(?:json)?\s*", "", reply, flags=re.I).removesuffix("```")
     entries = validate_terms(json.loads(body))
     result = {}
@@ -106,7 +74,7 @@ def parse_generated(reply: str, excerpt: str) -> dict[str, str]:
 
 
 def prompt_hints(tables: dict, target: str) -> str:
-    """Pack user corrections first, then PDF-specific terms, then global terms."""
+    """Ưu tiên từ người dùng sửa, rồi đến bảng của PDF và bảng chung."""
     chosen = {}
     hints = ""
     seen = set()

@@ -80,7 +80,9 @@ const ctx = vm.createContext({
   Promise,
 });
 
-for (const file of ["dom.js", "api.js", "app.js"]) {
+// Load the same scripts, in the same order, as the browser.
+const html = fs.readFileSync(path.join(__dirname, "../static/index.html"), "utf8");
+for (const [, file] of html.matchAll(/<script src="\/static\/js\/([\w.-]+\.js)"><\/script>/g)) {
   vm.runInContext(
     fs.readFileSync(path.join(__dirname, "../static/js", file), "utf8"),
     ctx,
@@ -176,6 +178,20 @@ const step = () => new Promise((r) => setImmediate(r));
   nodes.get("close-glossary").onclick();
   assert.equal(dialog.open, false);
   console.log("PASS: glossary generation, user overrides and validation.");
+
+  ctx.reopened = {
+    id: "reopened",
+    filename: "renamed.pdf",
+    pages: [{ number: 1, width: 595, height: 842,
+      blocks: [{ id: "1-1", page: 1, text: "one", rect: [0, 0, 1, 1] }] }],
+    translations: { "1-1": "Bản dịch đã lưu" },
+  };
+  calls.length = 0;
+  vm.runInContext('activateDocument(reopened); selectBlock("1-1")', ctx);
+  assert.equal(nodes.get("translated-text").textContent, "Bản dịch đã lưu");
+  assert.equal(nodes.get("progress-pct").textContent, "100%");
+  assert.equal(calls.length, 0, "selecting a restored block must not request another translation");
+  console.log("PASS: reopening a translated PDF restores text and progress without a request.");
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;

@@ -1,21 +1,25 @@
 import asyncio
+import hashlib
 import json
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 import fitz
 import httpx
 from fastapi.testclient import TestClient
 import app
+import db
 
 class PaperLensTests(unittest.TestCase):
     def setUp(self):
         app.DOCUMENTS.clear()
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        for name in ("DATABASE", "GLOBAL_FILE"):
-            setting = patch.object(app.glossary, name, Path(directory.name) / name)
+        for module, name in ((db, "DATABASE"), (app.glossary, "GLOBAL_FILE")):
+            setting = patch.object(module, name, Path(directory.name) / name)
             setting.start()
             self.addCleanup(setting.stop)
         self.client = TestClient(app.app)
@@ -98,6 +102,40 @@ class PaperLensTests(unittest.TestCase):
             "CONTEXT AFTER:\nThe following line starts here."
         ))
         self.assertEqual(self.client.get(path).json()["pages"], doc["pages"])
+
+    def test_existing_glossaries_survive_storage_refactor(self):
+        raw = self.make_pdf()
+        pdf_hash = hashlib.sha256(raw).hexdigest()
+        generated = {"teacher": "giáo viên"}
+        overrides = {"student": "sinh viên"}
+        # Reproduce the original schema independently of the current initializer.
+        with closing(sqlite3.connect(db.DATABASE)) as conn, conn:
+            conn.execute("""CREATE TABLE glossaries (
+                pdf_hash TEXT PRIMARY KEY,
+                generated TEXT,
+                overrides TEXT NOT NULL DEFAULT '{}'
+            )""")
+            conn.execute(
+                "INSERT INTO glossaries VALUES (?, ?, ?)",
+                (pdf_hash, json.dumps(generated), json.dumps(overrides)),
+            )
+            conn.execute("INSERT INTO glossaries (pdf_hash) VALUES ('other')")
+
+        doc = self.client.post("/api/documents", files={"file": ("old.pdf", raw)}).json()
+        path = f"/api/documents/{doc['id']}/glossary"
+        with patch.object(app, "chat") as chat:
+            cached = self.client.post(path + "/generate")
+            chat.assert_not_called()
+        self.assertEqual(cached.json(), {"global": {}, "generated": generated, "overrides": overrides})
+        edited = {"student": "học sinh"}
+        self.assertEqual(self.client.put(path, json=edited).status_code, 200)
+        with closing(sqlite3.connect(db.DATABASE)) as conn:
+            row = conn.execute(
+                "SELECT generated, overrides FROM glossaries WHERE pdf_hash = ?", (pdf_hash,)
+            ).fetchone()
+            self.assertEqual(json.loads(row[0]), generated)
+            self.assertEqual(json.loads(row[1]), edited)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM glossaries").fetchone()[0], 2)
 
     def test_glossary_matching_and_input_budget(self):
         tables = {
@@ -207,6 +245,58 @@ class PaperLensTests(unittest.TestCase):
         self.assertFalse(app.configured(dict(config, base="https://generativelanguage.googleapis.com/v1beta/openai")))
         self.assertFalse(app.configured(dict(config, base=config["base"] + "/chat/completions")))
 
+    def test_translations_survive_reopening_without_an_api(self):
+        raw = self.make_pdf()
+        config = {"base": "https://example.invalid/v1", "key": "fake", "model": "test"}
+        expected = {"1-1": "Bản dịch thứ nhất", "1-2": "Bản dịch thứ hai"}
+
+        def upload(name, data):
+            response = self.client.post("/api/documents", files={"file": (name, data)})
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()
+
+        first = upload("paper.pdf", raw)
+        path = f"/api/documents/{first['id']}"
+        with patch.object(app, "config", return_value=config), patch.object(app, "chat") as chat:
+            chat.side_effect = list(expected.values())
+            for block_id in expected:
+                response = self.client.post(path + "/translate", json={"block_id": block_id})
+                self.assertFalse(response.json()["cached"])
+            self.assertEqual(chat.await_count, 2)
+            self.assertEqual(self.client.get(path).json()["translations"], expected)
+
+        app.DOCUMENTS.clear()
+        offline = {"base": "", "key": "", "model": ""}
+        with patch.object(app, "config", return_value=offline), patch.object(app, "chat") as chat:
+            reopened = upload("renamed.pdf", raw)
+            self.assertEqual(reopened["translations"], expected)
+            self.assertEqual(self.client.get("/api/documents").json()["documents"][0]["translated_count"], 2)
+            for block_id, text in expected.items():
+                response = self.client.post(f"/api/documents/{reopened['id']}/translate", json={"block_id": block_id})
+                self.assertEqual(response.json(), {"cached": True, "block_id": block_id, "translation": text})
+            self.assertEqual(upload("paper.pdf", app.make_demo_pdf())["translations"], {})
+            chat.assert_not_called()
+
+    def test_duplicate_uploads_share_in_flight_translation(self):
+        raw = self.make_pdf()
+        docs = [app.put_document(raw, name) for name in ("first.pdf", "second.pdf")]
+        config = {"base": "https://example.invalid/v1", "key": "fake", "model": "test"}
+
+        async def respond(*args):
+            await asyncio.sleep(0)
+            return "Bản dịch"
+
+        async def run():
+            request = app.TranslationRequest(block_id="1-1")
+            return await asyncio.gather(*(app.translate(doc["id"], request) for doc in docs))
+
+        with patch.object(app, "config", return_value=config), patch.object(app, "chat", side_effect=respond) as chat:
+            results = asyncio.run(run())
+            chat.assert_awaited_once()
+        self.assertEqual([result["cached"] for result in results], [False, True])
+        for doc in docs:
+            self.assertEqual(app.document_details(doc["id"])["translations"], {"1-1": "Bản dịch"})
+
     def test_router_concurrency_and_incomplete_output(self):
         doc = app.put_document(self.make_pdf(), "paper.pdf")
         config = {"base": "http://127.0.0.1:20128/v1", "key": "fake", "model": "combo"}
@@ -232,6 +322,7 @@ class PaperLensTests(unittest.TestCase):
                 await app.translate(doc["id"], app.TranslationRequest(block_id="1-2"))
             self.assertEqual(error.exception.status_code, 502)
             self.assertNotIn("1-2", app.DOCUMENTS[doc["id"]]["translations"])
+            self.assertEqual(db.load_translations(app.DOCUMENTS[doc["id"]]["pdf_hash"]), {"1-1": "Bản dịch"})
 
         with patch.object(app, "config", return_value=config), patch.object(httpx.AsyncClient, "post", post):
             asyncio.run(run())
