@@ -27,6 +27,21 @@
   - Tìm kiếm/lọc từ khóa ngay trong danh sách bản dịch đã có.
   - Xuất kết quả ra `.md` (bản dịch), `Song ngữ (.md)`, `.txt` hoặc xuất riêng ghi chú `.md`.
 
+### Thuật ngữ theo tài liệu
+
+Mở PDF, chọn **Thuật ngữ** bên cạnh nút chỉnh cỡ chữ và chọn **Tạo từ PDF** trước khi bắt đầu dịch. Bước này tùy chọn. PaperLens gửi một mẫu tối đa 1.200 ký tự, ưu tiên tiêu đề, phần tóm tắt và một số đoạn trong thân bài. Model đề xuất tối đa 16 thuật ngữ xuất hiện trong mẫu. Bảng đã tạo được dùng lại khi mở cùng nội dung PDF, kể cả sau khi đổi tên tệp hay khởi động lại server.
+
+Để bổ sung hoặc sửa thuật ngữ, nhập mỗi cặp trên một dòng rồi chọn **Lưu thay đổi**. Có thể nhập trực tiếp mà bỏ qua bước tạo bằng AI.
+
+```text
+attention = cơ chế chú ý
+Transformer = Transformer
+```
+
+PaperLens ưu tiên cách dịch bạn nhập, sau đó đến bảng do AI tạo cho PDF và cuối cùng là bảng chung trong `glossary.json`. File chung là một đối tượng JSON với khóa tiếng Anh và giá trị là cách dịch. Nếu thiếu file, ứng dụng vẫn chạy. Thay đổi áp dụng cho những lượt dịch mới. Bản dịch đã lưu trong phiên vẫn được dùng lại.
+
+Khi dịch, chỉ các thuật ngữ khớp cả từ trong đoạn cần dịch mới được đưa vào yêu cầu, bất kể chữ hoa hay thường. Mỗi lần gửi tối đa 6 cặp với tổng dữ liệu JSON tối đa 240 ký tự. Nếu không có từ khớp, ứng dụng bỏ qua phần hướng dẫn thuật ngữ. Các giới hạn này tính theo ký tự, số token còn phụ thuộc vào model và ngôn ngữ.
+
 ### Phím tắt nhanh (trong trình đọc)
 | Phím | Chức năng |
 | --- | --- |
@@ -93,7 +108,8 @@ Khởi động lại PaperLens sau khi chỉnh `.env`. Thử nhấp một đoạ
 
 - **Dung lượng tệp:** tối đa **25 MB** mỗi tệp PDF.
 - **Số trang:** tối đa **100 trang** mỗi tệp PDF.
-- **Bộ nhớ phiên:** giữ tối đa **4 paper gần nhất** trong RAM. Khi thêm tài liệu mới vượt giới hạn, paper ít dùng nhất và bản dịch của nó sẽ bị gỡ khỏi phiên (tệp gốc trên máy không bị thay đổi). Tắt server sẽ xóa toàn bộ dữ liệu phiên.
+- **Bộ nhớ phiên:** giữ tối đa **4 paper gần nhất** trong RAM. Khi vượt giới hạn, tài liệu ít dùng gần đây nhất cùng bản dịch sẽ bị gỡ khỏi phiên. Khi tắt server, PDF và bản dịch trong RAM sẽ mất.
+- **Bảng thuật ngữ riêng:** lưu trong `paperlens.sqlite3` theo SHA-256 của nội dung PDF. Giới hạn 4 tài liệu trong RAM không áp dụng cho bảng này. Dữ liệu tích lũy theo số PDF và chưa có thời hạn tự xóa. Để xóa tất cả bảng riêng, dừng server và xóa tệp SQLite. Tệp `glossary.json` chứa bảng chung.
 - Chỉ hỗ trợ PDF có lớp văn bản (chưa hỗ trợ PDF scan/OCR hoặc PDF khóa mật khẩu).
 - Vùng chọn hoạt động theo khối văn bản do PyMuPDF trích xuất từ PDF; bố cục bảng biểu, công thức toán học phức tạp hoặc PDF xoay trang có thể chưa tách khối hoàn hảo.
 - Chưa tạo tệp PDF đầu ra giữ nguyên bố cục; kết quả dịch được xuất dưới dạng `.md` hoặc `.txt`.
@@ -105,6 +121,8 @@ Khởi động lại PaperLens sau khi chỉnh `.env`. Thử nhấp một đoạ
 ```text
 PaperLens/
 ├── app.py                   # Backend FastAPI, PyMuPDF trích xuất & render trang, proxy dịch AI
+├── glossary.py              # Chọn mẫu, khớp thuật ngữ và lưu bảng riêng trong SQLite
+├── glossary.json            # Bảng thuật ngữ chung, tùy chọn
 ├── requirements.txt         # Danh sách thư viện Python
 ├── run.bat                  # Script khởi động nhanh trên Windows
 ├── .env.example             # Mẫu cấu hình biến môi trường (không chứa bí mật)
@@ -130,6 +148,8 @@ PaperLens/
 ## Quyền riêng tư dữ liệu
 
 - **Tệp PDF gốc và ảnh trang chỉ được xử lý, lưu tạm trên máy chạy server.**
+- **Tạo từ PDF** dùng một yêu cầu API riêng với tối đa 1.200 ký tự trích từ PDF. Chỉ mở hoặc tải tệp lên sẽ không kích hoạt yêu cầu tạo bảng. Nếu tạo thất bại, bấm thử lại sẽ phát sinh yêu cầu mới.
+- Bảng AI và phần nhập riêng được lưu cục bộ dưới dạng văn bản trong SQLite. Git bỏ qua tệp này. Khi dịch, các cặp thuật ngữ khớp có thể được gửi tới nhà cung cấp cùng đoạn văn. Bảng chung `glossary.json` được quản lý bằng Git và có thể được chia sẻ cùng mã nguồn.
 - Với mỗi yêu cầu dịch PDF thật, PaperLens gửi đoạn cần dịch cùng tối đa 1.000 ký tự cuối của đoạn trước và 1.000 ký tự đầu của đoạn sau đến API đã cấu hình.
 - Trước khi gửi, PaperLens nối các dòng trong cùng đoạn và ghép từ bị ngắt bằng dấu gạch nối cuối dòng (ví dụ `archi-\ntecture` thành `architecture`). Dòng trống giữa các đoạn được giữ lại. Thao tác này chỉ áp dụng cho nội dung gửi đến API. Phần **Nguyên văn** và bài mẫu dùng văn bản gốc trích xuất từ PDF.
 - Không sử dụng dịch vụ API bên ngoài cho tài liệu mật/nhạy cảm khi chưa được phép.
@@ -140,7 +160,7 @@ PaperLens/
 
 ## Kiểm thử
 
-Chạy kiểm thử backend:
+Kiểm thử backend dùng API giả lập và thư mục tạm riêng cho dữ liệu thuật ngữ.
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```

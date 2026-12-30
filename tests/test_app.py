@@ -1,5 +1,8 @@
 import asyncio
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 import fitz
 import httpx
@@ -9,6 +12,12 @@ import app
 class PaperLensTests(unittest.TestCase):
     def setUp(self):
         app.DOCUMENTS.clear()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for name in ("DATABASE", "GLOBAL_FILE"):
+            setting = patch.object(app.glossary, name, Path(directory.name) / name)
+            setting.start()
+            self.addCleanup(setting.stop)
         self.client = TestClient(app.app)
     def make_pdf(self):
         with fitz.open() as doc:
@@ -89,6 +98,101 @@ class PaperLensTests(unittest.TestCase):
             "CONTEXT AFTER:\nThe following line starts here."
         ))
         self.assertEqual(self.client.get(path).json()["pages"], doc["pages"])
+
+    def test_glossary_matching_and_input_budget(self):
+        tables = {
+            "global": {"AI": "AI", "net": "mạng", "C++": "C++", "loss function": "hàm mất mát"},
+            "generated": {"ai": "trí tuệ nhân tạo", "C++": "ngôn ngữ C++"},
+            "overrides": {"Ai": "AI"},
+        }
+        hints = app.glossary.prompt_hints(tables, "AI, Internet, C++ and LOSS FUNCTION.")
+        self.assertEqual(json.loads(hints), {"Ai": "AI", "C++": "ngôn ngữ C++", "loss function": "hàm mất mát"})
+        self.assertEqual(app.glossary.prompt_hints(tables, "training network"), "")
+        for size in (2, 100):
+            tables["generated"] = {f"term{i}": "a" * size for i in range(20)}
+            hints = app.glossary.prompt_hints(tables, " ".join(tables["generated"]))
+            self.assertLessEqual(len(hints), 240)
+            self.assertEqual(len(json.loads(hints)), 6 if size == 2 else 2)
+
+    def test_glossary_cached_by_pdf_and_used_only_on_target(self):
+        raw = self.make_pdf()
+        config = {"base": "https://example.invalid/v1", "key": "fake", "model": "test"}
+        app.glossary.GLOBAL_FILE.write_text('{"teacher":"GV","information":"thông tin"}', encoding="utf-8")
+
+        def upload():
+            result = self.client.post("/api/documents", files={"file": ("paper.pdf", raw)})
+            return "/api/documents/" + result.json()["id"]
+
+        def reply(text):
+            return httpx.Response(200, request=httpx.Request("POST", config["base"]),
+                                  json={"choices": [{"message": {"content": text}}]})
+
+        with patch.object(app, "config", return_value=config), patch.object(httpx.AsyncClient, "post") as post:
+            post.side_effect = [
+                reply('```json\n{"distillation":"chưng cất","unknown":"khác"}\n```'),
+                reply("Bản dịch"),
+            ]
+            path = upload()
+            self.assertIsNone(self.client.get(path + "/glossary").json()["generated"])
+            terms = {"Distillation": "chưng cất tri thức"}
+            self.client.put(path + "/glossary", json=terms)
+            post.assert_not_called()
+            result = self.client.post(path + "/glossary/generate")
+            self.assertEqual(result.json()["generated"], {"distillation": "chưng cất"})
+            self.assertEqual(result.json()["overrides"], terms)
+            app.DOCUMENTS.clear()
+            path = upload()
+            self.assertEqual(self.client.post(path + "/glossary/generate").json(), result.json())
+            self.assertEqual(post.call_count, 1)
+            translated = self.client.post(path + "/translate", json={"block_id": "1-1"})
+            self.assertEqual(translated.status_code, 200)
+            prompt = post.call_args.kwargs["json"]["messages"][1]["content"]
+            hints = prompt.split("\n\n")[0]
+            self.assertIn("chưng cất tri thức", hints)
+            self.assertIn("thông tin", hints)
+            self.assertNotIn("teacher", hints)
+            self.assertNotIn("GV", prompt)
+            different = app.put_document(app.make_demo_pdf(), "paper.pdf")
+            other = self.client.get(f"/api/documents/{different['id']}/glossary").json()
+            self.assertIsNone(other["generated"])
+            self.assertEqual(other["overrides"], {})
+
+    def test_concurrent_glossary_generation_uses_one_api_call(self):
+        raw = self.make_pdf()
+        first = app.put_document(raw, "paper.pdf")
+        second = app.put_document(raw, "renamed.pdf")
+        config = {"base": "https://example.invalid/v1", "key": "fake", "model": "test"}
+
+        async def generate(*args):
+            await asyncio.sleep(0)
+            return '{"teacher":"giáo viên"}'
+
+        async def run():
+            return await asyncio.gather(app.generate_glossary(first["id"]), app.generate_glossary(second["id"]))
+
+        with patch.object(app, "config", return_value=config), patch.object(app, "chat", side_effect=generate) as chat:
+            results = asyncio.run(run())
+            chat.assert_awaited_once()
+        self.assertEqual(results[0]["generated"], {"teacher": "giáo viên"})
+        self.assertEqual(results[0], results[1])
+
+    def test_glossary_sample_limit_retry_and_demo(self):
+        path = "/api/documents/" + app.put_document(app.make_demo_pdf(), "test.pdf")["id"]
+        config = {"base": "https://example.invalid/v1", "key": "fake", "model": "test"}
+        with patch.object(app, "config", return_value=config), patch.object(app, "chat") as chat:
+            chat.side_effect = ["invalid JSON", "{}"]
+            demo = self.client.post("/api/demo").json()
+            self.assertEqual(self.client.post(f"/api/documents/{demo['id']}/glossary/generate").status_code, 400)
+            chat.assert_not_called()
+            self.assertEqual(self.client.post(path + "/glossary/generate").status_code, 502)
+            self.assertIsNone(self.client.get(path + "/glossary").json()["generated"])
+            self.assertEqual(self.client.post(path + "/glossary/generate").json()["generated"], {})
+            self.client.post(path + "/glossary/generate")
+            self.assertEqual(chat.call_count, 2)
+            self.assertLessEqual(len(chat.call_args.args[2]), 1200)
+        sample = app.glossary.sample(["Title", "Abstract " + "a" * 1000, "b" * 900, "c" * 900, "d" * 900, "e" * 900])
+        self.assertIn("Abstract", sample)
+        self.assertLessEqual(len(sample), 1200)
 
     def test_translation_configuration(self):
         with patch.dict(app.os.environ, {"TRANSLATION_MODEL": "gemini-test", "TRANSLATION_API_KEY": "fake"}, clear=True):

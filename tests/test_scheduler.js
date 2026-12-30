@@ -142,6 +142,40 @@ const step = () => new Promise((r) => setImmediate(r));
   console.log(
     "PASS: priority hover, cache deduplication, pause, full progress, and live library statistics."
   );
+
+  const glossary = { global: { AI: "AI" }, generated: null, overrides: {} };
+  const calls = [];
+  ctx.fetch = async (url, options = {}) => {
+    const method = options.method || "GET";
+    calls.push([method, url]);
+    if (method === "POST") glossary.generated = { network: "mạng" };
+    if (method === "PUT") glossary.overrides = JSON.parse(options.body);
+    return { ok: true, json: async () => glossary };
+  };
+  const dialog = nodes.get("glossary-dialog") || document.getElementById("glossary-dialog");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  await nodes.get("open-glossary").onclick();
+  assert.equal(dialog.open, true);
+  assert.equal(nodes.get("global-terms").textContent, "AI = AI");
+  const custom = nodes.get("custom-terms");
+  custom.value = "network = mạng lưới";
+  await nodes.get("generate-glossary").onclick();
+  assert.equal(nodes.get("generated-terms").textContent, "network = mạng");
+  assert.equal(custom.value, "network = mạng lưới");
+  await nodes.get("save-glossary").onclick();
+  assert.deepEqual(glossary.overrides, { network: "mạng lưới" });
+  custom.value = "missing separator";
+  await nodes.get("save-glossary").onclick();
+  assert.match(nodes.get("glossary-status").textContent, /Anh = Việt/);
+  assert.deepEqual(calls, [
+    ["GET", "/api/documents/test/glossary"],
+    ["POST", "/api/documents/test/glossary/generate"],
+    ["PUT", "/api/documents/test/glossary"],
+  ]);
+  nodes.get("close-glossary").onclick();
+  assert.equal(dialog.open, false);
+  console.log("PASS: glossary generation, user overrides and validation.");
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;

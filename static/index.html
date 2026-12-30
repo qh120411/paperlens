@@ -234,6 +234,7 @@
             <button id="font-dec" class="btn btn-xs" type="button" title="Giảm cỡ chữ">A−</button>
             <button id="font-inc" class="btn btn-xs" type="button" title="Tăng cỡ chữ">A+</button>
           </div>
+          <button id="open-glossary" class="btn btn-xs" type="button" aria-haspopup="dialog">Thuật ngữ</button>
           <button id="toggle-source" class="btn btn-xs" type="button" title="Hiện hoặc ẩn nguyên văn tiếng Anh">Ẩn nguyên văn</button>
         </div>
 
@@ -331,6 +332,26 @@
     </main>
   </div>
 
+  <dialog id="glossary-dialog" aria-labelledby="glossary-title">
+    <div class="glossary-header">
+      <h2 id="glossary-title">Thuật ngữ của PDF</h2>
+      <button id="close-glossary" class="btn btn-xs" type="button">Đóng</button>
+    </div>
+    <p id="glossary-info" class="muted small"></p>
+    <button id="generate-glossary" class="btn btn-sm" type="button">Tạo từ PDF</button>
+    <div id="generated-terms" class="term-list"></div>
+    <details>
+      <summary>Thuật ngữ chung</summary>
+      <div id="global-terms" class="term-list"></div>
+    </details>
+    <label class="field-label" for="custom-terms">Cách dịch ưu tiên cho PDF này</label>
+    <p class="small muted">Mỗi dòng một cặp Anh = Việt. Để giữ nguyên tiếng Anh, nhập cùng một từ ở hai bên. Áp dụng cho các lượt dịch mới.</p>
+    <textarea id="custom-terms" class="note-input" rows="4" placeholder="attention = cơ chế chú ý&#10;Transformer = Transformer"></textarea>
+    <div class="glossary-header">
+      <span id="glossary-status" class="small" role="status"></span>
+      <button id="save-glossary" class="btn btn-primary btn-sm" type="button">Lưu thay đổi</button>
+    </div>
+  </dialog>
   <div id="toast" class="toast hidden" role="status"></div>
 
   <script src="/static/js/dom.js"></script>

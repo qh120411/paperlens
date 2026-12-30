@@ -27,6 +27,15 @@ const PaperLensAPI = {
   status: () => fetchJson("/api/status"),
   listDocuments: () => fetchJson("/api/documents"),
   getDocument: (id) => fetchJson("/api/documents/" + id),
+  getGlossary: (id) => fetchJson("/api/documents/" + id + "/glossary"),
+  generateGlossary: (id) =>
+    fetchJson("/api/documents/" + id + "/glossary/generate", { method: "POST" }),
+  saveGlossary: (id, terms) =>
+    fetchJson("/api/documents/" + id + "/glossary", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(terms),
+    }),
   createDemo: () => fetchJson("/api/demo", { method: "POST" }),
   uploadPdf: (file) => {
     const form = new FormData();

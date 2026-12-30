@@ -320,6 +320,8 @@
 
 .trans-subbar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   align-items: center;
   justify-content: space-between;
   padding: 6px 14px;
@@ -601,6 +603,54 @@
   background: var(--bg);
   font-size: 12px;
   color: var(--ink-secondary);
+}
+
+#glossary-dialog {
+  width: min(480px, 94vw);
+  max-height: 90dvh;
+  padding: 20px;
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+#glossary-dialog::backdrop {
+  background: rgb(17 24 39 / 35%);
+}
+
+.glossary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.glossary-header h2 {
+  font-size: 18px;
+  margin: 0;
+}
+
+#glossary-dialog details {
+  margin: 14px 0;
+  padding-block: 10px;
+  border-block: 1px solid var(--border);
+}
+
+#glossary-dialog summary {
+  cursor: pointer;
+}
+
+.term-list {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.8;
+  max-height: 25dvh;
+  overflow-y: auto;
+}
+
+#custom-terms {
+  margin-bottom: 12px;
 }
 
 /* Reader responsive */
