@@ -1,6 +1,10 @@
 # PaperLens
 
-Ứng dụng web chạy cục bộ giúp đọc tài liệu PDF nghiên cứu và dịch nhanh từng đoạn văn sang tiếng Việt theo ngữ cảnh bằng cách trỏ hoặc nhấp chuột trực tiếp trên trang PDF.
+**Đọc bài báo khoa học bằng tiếng Anh, xem bản dịch tiếng Việt khi cần.**
+
+PaperLens là ứng dụng web chạy cục bộ dành cho người muốn tự đọc bản gốc tiếng Anh. Khi gặp thuật ngữ lạ hoặc câu khó, bạn chỉ cần trỏ hoặc nhấp vào đoạn văn trên PDF để xem bản dịch tiếng Việt ngay bên cạnh. PaperLens dùng các đoạn liền kề làm ngữ cảnh khi dịch.
+
+Muốn thử ngay? Sau khi [chạy ứng dụng](#cách-chạy), chọn **Thử với bài mẫu** rồi trỏ vào một đoạn văn. Bài mẫu có sẵn bản dịch, không cần API key.
 
 [Chạy ứng dụng](#cách-chạy) · [Đọc luồng code](#đọc-luồng-code) · [Tìm tệp theo chức năng](#cấu-trúc-thư-mục) · [Kiểm thử](#kiểm-thử)
 
@@ -8,20 +12,14 @@
 
 ## Tính năng chính
 
-### Thư viện tài liệu
-- Mở một hoặc nhiều tệp PDF bằng nút **Mở PDF** hoặc kéo thả trực tiếp vào khung trống.
-- Dùng ngay **Thử với bài mẫu** (dữ liệu và bản dịch minh họa sẵn, không cần API key).
-- Tìm kiếm theo tên, lọc theo tiến độ dịch (*Tất cả / Đang dịch / Hoàn thành*), đánh dấu sao tài liệu quan trọng và chuyển đổi giữa dạng **lưới** / **danh sách**.
-- Giao diện tự động ẩn badge `"0"`, dòng thống kê, bộ lọc và nút đổi hiển thị khi chưa có tài liệu để giữ màn hình gọn gàng.
-
 ### Trình đọc & dịch tài liệu
-- **Dịch theo đoạn (mặc định):** di chuột giữ (`250 ms` / `450 ms` / `800 ms`) hoặc nhấp vào đoạn văn trên PDF để dịch ngay. Hệ thống gửi kèm ngữ cảnh gần kề (tối đa 1.000 ký tự mỗi đoạn trước/sau) để tăng độ chính xác.
-- **Dịch toàn bộ bài:** dịch tuần tự từng đoạn theo thứ tự trích xuất PDF, có thể tạm dừng/tiếp tục; yêu cầu trỏ chuột luôn được ưu tiên trên luồng riêng.
+- **Dịch theo đoạn (mặc định)** — Nhấp vào đoạn cần dịch hoặc dừng con trỏ trên đoạn đó trong `450 ms`. Bạn có thể đổi thời gian chờ thành `250 ms` hoặc `800 ms`, hoặc tắt **Trỏ tự dịch** nếu muốn tự chọn từng đoạn.
+- **Dịch toàn bài (tùy chọn)** — PaperLens dịch lần lượt các đoạn còn lại và ưu tiên đoạn bạn đang chọn. Bạn có thể tạm dừng rồi tiếp tục bất cứ lúc nào.
 - **Linh hoạt khi đọc:**
   - Kéo thả thanh chia để thay đổi chiều rộng giữa trang PDF và khung dịch.
   - Ẩn/hiện danh sách trang thumbnail (nút `Trang` hoặc phím `B`).
   - Nhảy nhanh đến số trang bất kỳ, zoom `50% – 200%` và nút đặt lại `100%`.
-  - Bật/tắt chế độ **Trỏ tự dịch** và viền **Khung đoạn** trên PDF.
+  - Bật/tắt viền **Khung đoạn** trên PDF.
   - Chỉnh cỡ chữ bản dịch (`A−` / `A+`), ẩn/hiện nguyên văn.
 - **Lưu & xuất dữ liệu:**
   - PaperLens tự lưu từng đoạn dịch thành công trên máy. Sau F5, mở lại PDF trong thư viện. Sau khi khởi động lại server, chọn lại cùng tệp PDF để khôi phục bản dịch và tiến độ. Các đoạn đã có bản dịch mở được ngay cả khi API chưa cấu hình.
@@ -29,6 +27,11 @@
   - Sao chép bản dịch hoặc sao chép song ngữ.
   - Tìm kiếm/lọc từ khóa ngay trong danh sách bản dịch đã có.
   - Xuất kết quả ra `.md` (bản dịch), `Song ngữ (.md)`, `.txt` hoặc xuất riêng ghi chú `.md`.
+
+### Thư viện tài liệu
+- Mở một hoặc nhiều tệp PDF bằng nút **Mở PDF** hoặc kéo thả trực tiếp vào khung trống.
+- Tìm kiếm theo tên, lọc theo tiến độ dịch (*Tất cả / Đang dịch / Hoàn thành*), đánh dấu sao tài liệu quan trọng và chuyển đổi giữa dạng **lưới** / **danh sách**.
+- Giao diện tự động ẩn badge `"0"`, dòng thống kê, bộ lọc và nút đổi hiển thị khi chưa có tài liệu để giữ màn hình gọn gàng.
 
 ### Thuật ngữ theo tài liệu
 
